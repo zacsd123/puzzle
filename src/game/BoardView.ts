@@ -6,9 +6,9 @@ import { SIDES } from './jigsaw'
 const FLASH_MS = 550
 
 // ---- 조각이 많을 때의 렌더링 비용 조절 ----
-// (측정: 조각을 줄여서 그릴 때 고화질 보간은 조각이 많을수록 급격히 느려진다.
-//  300조각을 실제 배율 0.5~0.7로 보면 고화질 33~39ms/프레임, 낮은 화질 7ms. 1000조각은 0.9 근처까지 차이가 난다.)
-/** 이 수보다 조각이 많고 줄여서 보는 중이면 가벼운 보간으로 그린다. */
+// (측정: 조각을 줄여서 그릴 때 고화질 보간은 느리다. 300조각을 실제 배율 0.5~0.7로 보면 고화질 33~39ms/프레임, 낮은 화질 7ms.
+//  80조각도 작게 보면(실제 배율 0.2~0.45) 고화질 8~9ms, 낮은 화질 2ms. 화질 차이는 평균 오차 1/255 안팎이라 눈에 띄지 않는다.)
+/** 이 수보다 조각이 많으면 캔버스 해상도 상한을 낮춘다. */
 const HEAVY_PIECE_COUNT = 100
 /** 실제 화면 배율(줌 × 화면 배율)이 이보다 작으면(= 조각 그림을 줄여서 그리면) 브라우저가 느린 축소 보간 경로를 탄다. */
 const DOWNSCALE_SLOW_BELOW = 1.0
@@ -672,8 +672,7 @@ export class BoardView {
     ctx.strokeRect(0, 0, W, H)
 
     // 조각 그리기용 보간 화질. 판 배경/원본 힌트는 위에서 고화질로 이미 그렸다.
-    const pieceQuality: ImageSmoothingQuality =
-      pieces.length > HEAVY_PIECE_COUNT && dpr * scale < DOWNSCALE_SLOW_BELOW ? 'low' : 'high'
+    const pieceQuality: ImageSmoothingQuality = dpr * scale < DOWNSCALE_SLOW_BELOW ? 'low' : 'high'
 
     // 화면 밖 조각은 그리지 않는다. (조각 그림의 여백과 그림자/테두리가 번지는 만큼 여유를 둔다)
     const reach = geo.pad + 24 / scale
@@ -764,10 +763,22 @@ export class BoardView {
       ctx.strokeStyle = e.kind === 'board' ? '#ffe27a' : '#ffffff'
       ctx.lineWidth = (2.5 + 4 * t) / scale
       ctx.lineJoin = 'round'
+      // 붙은 덩어리 전체의 바깥 테두리만 그린다. (조각마다 윤곽 전체를 그리면 큰 덩어리가 붙을 때 프레임이 크게 느려진다.)
+      ctx.lineCap = 'round'
+      const flashing = new Set(e.ids)
       for (const id of e.ids) {
+        const p = pieces[id]
+        if (!onScreen(p)) continue
+        const r = Math.floor(id / cols)
+        const c = id % cols
         ctx.save()
-        ctx.translate(pieces[id].x, pieces[id].y)
-        ctx.stroke(geo.paths[id])
+        ctx.translate(p.x, p.y)
+        SIDES.forEach((side, k) => {
+          const nr = r + side.dr
+          const nc = c + side.dc
+          if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && flashing.has(nr * cols + nc)) return
+          ctx.stroke(geo.edgePaths[id][k])
+        })
         ctx.restore()
       }
       ctx.restore()
