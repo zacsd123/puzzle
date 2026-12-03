@@ -14,6 +14,7 @@ const PIECE_STOPS: number[] = [
 ].filter((n) => n <= MAX_PIECES)
 
 const DEFAULT_COUNT = 80
+const PASTE_KEY = /Mac|iP(hone|ad|od)/.test(navigator.userAgent) ? '⌘V' : 'Ctrl+V'
 /** 조각 한 변이 이보다 작으면 조작하기 힘들다. */
 const MIN_COMFORTABLE_PIECE_PX = 30
 
@@ -94,6 +95,39 @@ export function PuzzleSetupFields({
     onError((await pickFile(file)) ?? '')
   }
 
+  // 클립보드에 있는 사진 붙여넣기 (스크린샷, "이미지 복사", 탐색기에서 복사한 파일)
+  // 이 화면이 떠 있는 동안에는 어디에 포커스가 있든 받는다.
+  const chooseRef = useRef(choose)
+  useEffect(() => {
+    chooseRef.current = choose
+  })
+  useEffect(() => {
+    function onPaste(e: ClipboardEvent) {
+      const clip = e.clipboardData
+      if (!clip) return
+      const files = Array.from(clip.files)
+      // 파일 목록이 비어 있고 항목으로만 들어오는 브라우저도 있다.
+      if (files.length === 0) {
+        for (const item of clip.items) {
+          const file = item.kind === 'file' ? item.getAsFile() : null
+          if (file) files.push(file)
+        }
+      }
+      const file = files.find((f) => f.type.startsWith('image/')) ?? files[0]
+      if (!file) return // 그냥 글자 붙여넣기. 이름 칸 등에는 원래대로 들어가게 둔다.
+
+      // 이름 칸에 글자를 붙여넣는 중인데 엑셀·워드처럼 글자와 그림이 같이 복사된 경우에는 글자를 우선한다.
+      const t = e.target
+      const typing = t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || (t instanceof HTMLElement && t.isContentEditable)
+      if (typing && clip.getData('text/plain')) return
+
+      e.preventDefault()
+      void chooseRef.current(file)
+    }
+    document.addEventListener('paste', onPaste)
+    return () => document.removeEventListener('paste', onPaste)
+  }, [])
+
   function onDrop(e: DragEvent) {
     e.preventDefault()
     setDragOver(false)
@@ -127,7 +161,7 @@ export function PuzzleSetupFields({
           ) : (
             <div className="dropzone-hint">
               <strong>{coarse ? '탭해서 사진 고르기' : '사진을 끌어다 놓거나 클릭해서 선택'}</strong>
-              <small>{coarse ? '앨범에서 고르거나 카메라로 찍어요' : 'JPG · PNG · WEBP'}</small>
+              <small>{coarse ? '앨범에서 고르거나 카메라로 찍어요' : `JPG · PNG · WEBP · ${PASTE_KEY}로 붙여넣기`}</small>
             </div>
           )}
           <input
